@@ -20,8 +20,8 @@
 
   hab_getHobos <- function(con = con, hobo_id = NULL, serial_number = NULL,
                           model_number = NULL, manufacturer = NULL,
-                          year_purchased = NULL, functioning = NULL,
-                          owner = NULL, limit = NULL, quiet = FALSE){
+                          year_purchased = NULL, owner = NULL,
+                          limit = NULL, quiet = FALSE){
 
     # Basic query
     query <- paste0('SELECT id AS hobo_id, serial_num, ',

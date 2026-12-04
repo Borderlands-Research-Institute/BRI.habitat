@@ -11,6 +11,7 @@ hab_hoboDat(
   student = NULL,
   soil_type = NULL,
   dateRange = NULL,
+  limit = NULL,
   quiet = FALSE
 )
 }
@@ -26,6 +27,8 @@ hab_hoboDat(
 \item{soil_type}{A character string indiciating the soil type, currently either 'MZA Mimms' or 'MCA Mimms'.}
 
 \item{dateRange}{A 2-element vector of bounding dates for which you want locations. The first element must be the start date and the second must be the end date, both as character strings in ISO 8601 format (YYYY-MM-DD). For example, c('YYYY-MM-DD','YYYY-MM-DD').}
+
+\item{limit}{A positive whole number giving the maximum number of records to return. Default is NULL (no limit).}
 
 \item{quiet}{Logical. If `FALSE` (default), it will print a message when it returns your deployment information. If `TRUE`, it will silently return just the deployment dataframe. This is a helper parameter for looping specifically.}
 }

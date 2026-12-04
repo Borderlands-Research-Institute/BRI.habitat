@@ -12,6 +12,7 @@
 #' @param soil_type A character string indiciating the soil type, currently either 'MZA Mimms' or 'MCA Mimms'.
 #' @param dateRange A 2-element vector of bounding dates for which you want locations. The first element must be the start date and the second must be the end date, both as character strings in ISO 8601 format (YYYY-MM-DD). For example, c('YYYY-MM-DD','YYYY-MM-DD').
 #' @param quiet Logical. If `FALSE` (default), it will print a message when it returns your deployment information. If `TRUE`, it will silently return just the deployment dataframe. This is a helper parameter for looping specifically.
+#' @param limit A positive whole number giving the maximum number of records to return. Default is NULL (no limit).
 #'
 #' @returns Returns a dataframe of deployment records, corresponding to the constraints given by the user.
 #' @export
@@ -20,7 +21,7 @@
   hab_hoboDat <- function(con = con, serial_number = NULL,
                           ranch = NULL, student = NULL,
                           soil_type = NULL, dateRange = NULL,
-                          quiet = FALSE){
+                          limit = NULL, quiet = FALSE){
 
     # # check if NO filters were provided
     # if(is.null(serial_number) && is.null(ranch) && is.null(student) &&
@@ -40,20 +41,41 @@
                     'h.timestamp, ',
                     'h.svw, h.s_temp, h.pof, ',
                     'd.start_timestamp, d.end_timestamp, ',
-                    's.soil_type, ',
+                    # 's.soil_type, ',
+                    'soil.compname AS soil_type, ',
+                    # 'pt.name AS pasture, ',
+                    'pt.system, ',
                     'r.ranch_name AS ranch, ',
                     'p.first_name || \' \' || p.last_name AS student ',
-                    'FROM habitat.hobo_deployments d ',
+                    'FROM habitat.hobo_data h ',
+                    'LEFT JOIN habitat.hobo_deployments d ',
+                    'ON h.deployment_id = d.id ',
                     'LEFT JOIN habitat.hobo_loggers l ',
-                      'ON d.logger_id = l.id ',
+                    'ON d.logger_id = l.id ',
                     'LEFT JOIN habitat.hobo_sites s ',
-                      'ON d.site_id = s.id ',
+                    'ON d.site_id = s.id ',
                     'LEFT JOIN stewardship.ranches r ',
-                      'ON s.ranch_id = r.id ',
+                    'ON s.ranch_id = r.id ',
+
+                    # pasture the site falls in
+                    'LEFT JOIN LATERAL (',
+                    'SELECT pt.system ',
+                    'FROM stewardship.pastures pt ',
+                    'WHERE pt.ranch_id = r.id ',
+                    'AND ST_Intersects(pt.geometry, s.geometry) ',
+                    'ORDER BY pt.id LIMIT 1) pt ON TRUE ',
+
+                    # soil polygon the site falls in
+                    'LEFT JOIN LATERAL (',
+                    'SELECT sp.compname ',
+                    'FROM public.ssurgo_soil_polygons sp ',
+                    'WHERE ST_Intersects(sp.geometry, s.geometry) ',
+                    'ORDER BY sp.mukey LIMIT 1) soil ON TRUE ',
+
                     'LEFT JOIN operations.project_associations AS a ',
-                      'ON d.project_assn_id = a.id ',
+                    'ON d.project_assn_id = a.id ',
                     'LEFT JOIN operations.bri_people AS p ',
-                      'ON a.people_id = p.id ')
+                    'ON a.people_id = p.id ')
 
   # serial_num argument - if provided, supersedes all subsequent filters
     if(!is.null(serial_number)){
@@ -67,10 +89,13 @@
       # if(!is.null(ranch)) {
       #   where_clauses <- c(where_clauses, paste0("r.ranch_name LIKE '%", ranch, "%'"))
       # }
-      if(!is.null(ranch)) {
-        ranch_list <- unique(ranch)
-        ranch_string <- paste0("'", paste(ranch_list, collapse = "', '"), "'")
-        where_clauses <- c(where_clauses, paste0("r.ranch_name IN (", ranch_string, ")"))
+      # ranch(es): case-insensitive partial match, one or many names
+      if (!is.null(ranch)) {
+        ranch_list <- unique(trimws(ranch))
+        ranch_list <- gsub("'", "''", ranch_list)          # escape single quotes
+        ranch_likes <- paste0("r.ranch_name ILIKE '%", ranch_list, "%'")
+        where_clauses <- c(where_clauses,
+                           paste0("(", paste(ranch_likes, collapse = " OR "), ")"))
       }
 
       # student first or last name
@@ -94,15 +119,23 @@
       }
     }
 
-    query <- paste0(query, ' ORDER BY d.start_timestamp, d.id;')
+    query <- paste0(query, ' ORDER BY d.start_timestamp, d.id, h.timestamp')
 
-    # complete query and define output
-    query <- paste0(query,';')
+    if (!is.null(limit)) {
+      query <- paste0(query, ' LIMIT ', as.integer(limit))
+    }
+
+    query <- paste0(query, ';')
 
     if (!quiet) {  # If quiet is FALSE (default), then print the message
       cat(paste('Retrieving deployment data:', '\n', sep = '\n'))
     } # if quiet is TRUE, the cat() statement is skipped entirely - good for looping
     res <- RPostgres::dbGetQuery(con, query)
+
+    # drop the pasture system column if no record has one
+    if ("system" %in% names(res) && all(is.na(res$system))) {
+      res$system <- NULL
+    }
 
     return(res)
 
